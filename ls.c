@@ -29,6 +29,23 @@ void ls_a(DIR*dir){
     closedir(dir);
 }
 
+//为了文件名
+typedef struct{
+    const char*path;
+    struct stat st;
+}CmdFile;
+
+static int cmd_sort_time;
+int cmp_cmd_file(const void*a,const void*b){
+    const CmdFile*fa=a;
+    const CmdFile*fb=b;
+    if(cmd_sort_time) {
+        if(fa->st.st_mtime>fb->st.st_mtime)return -1;
+        if(fa->st.st_mtime<fb->st.st_mtime)return 1;
+    }
+    return strcoll(fa->path,fb->path);
+}
+
 //合并了三个结构体
 typedef struct{
     char name[512];
@@ -95,17 +112,17 @@ int shoujiwenjian(DIR*dir,const char*path,FileInfo **out,int hidden){
 
 //比较时间
 int cmp_time(const void *a,const void*b){
-    FileInfo*file_a=(FileInfo*)a;
-    FileInfo*file_b=(FileInfo*)b;
-    if(file_a->mtime>file_b->mtime)return -1;
-    if(file_a->mtime<file_b->mtime)return 1;
-    return 0;
+    const FileInfo*fa=a;
+    const FileInfo*fb=b;
+    if(fa->mtime>fb->mtime)return -1;
+    if(fa->mtime<fb->mtime)return 1;
+    return strcoll(fa->name,fb->name);
 }
 //bijiaoshouzimu
 int cmp_file(const void*a,const void*b){
     const FileInfo*fa=a;
     const FileInfo*fb=b;
-    return strcoll(fa->display_str,fb->display_str);//本来strcmp，与ls-r不fu，改为strcoll
+    return strcoll(fa->name,fb->name);//本来strcmp，与ls-r不fu，改为strcoll
 }
 
 //zhegewobuhuixieha
@@ -130,21 +147,47 @@ void zhuanhuanqi(mode_t mode,char str[]){
 }
 
 //添加颜色
-void givecolor(const FileInfo *file){
+void givecolor(const char*name,mode_t mode){
     const char*color=NULL;
-    if(S_ISDIR(file->st.st_mode)){
+    if(S_ISDIR(mode)){
         color="\033[1;34m";
-    }else if(S_ISLNK(file->st.st_mode)){
+    }else if(S_ISLNK(mode)){
         color="\033[1;36m";
-    }else if(file->st.st_mode&&(S_IXUSR|S_IXGRP|S_IXOTH)){
+    }else if(mode&(S_IXUSR|S_IXGRP|S_IXOTH)){
         color="\033[1;32m";
     }
     if(color!=NULL&&isatty(STDOUT_FILENO)&&getenv("NO_COLOR")==NULL){
-        printf("%s%s\033[0m",color,file->name);
+        printf("%s%s\033[0m",color,name);
     }else{
-        printf("%s",file->name);
+        printf("%s",name);
     }
 }
+//格式输出--shizeweilemainhanshushuchu
+void print_yi_file(const char*name,const struct stat*st,int inode,int blocks,int long_format){
+    if(inode){
+            printf("%llu ",(unsigned long long)st->st_ino);
+    }
+    if(blocks){
+            printf("%ld ",(long)(st->st_blocks+1)/2);
+    }
+    if(long_format){
+        char mode_str[11];
+        zhuanhuanqi(st->st_mode,mode_str);
+        struct passwd*pw=getpwuid(st->st_uid);
+        struct group*gr=getgrgid(st->st_gid);
+        char time_str[64]="?";
+        struct  tm*tm_info=localtime(&st->st_mtime);
+        if(tm_info!=NULL){
+           strftime(time_str,sizeof(time_str),"%b %d %H:%M",tm_info);
+        }
+        printf("%s %3lu %-8s %-8s %8lld %s ",mode_str,(unsigned long)st->st_nlink,pw?pw->pw_name:"?",gr?gr->gr_name:"?",(long long)st->st_size,time_str);
+        
+    }
+    givecolor(name,st->st_mode);
+    printf("\n");
+}
+
+
 
 void ls_sorted(DIR*dir,const char*path,int hidden,int sort_time,int reverse,int inode,int blocks,int long_format){
     FileInfo *files=NULL;
@@ -174,25 +217,7 @@ void ls_sorted(DIR*dir,const char*path,int hidden,int sort_time,int reverse,int 
         }
         printf("总计 %ld\n",(total_blocks+1)/2);
         for(int i=0;i<count;i++){
-            struct stat*st=&files[i].st;
-            if(inode){
-                printf("%llu ",(unsigned long long)st->st_ino);
-            }
-            if(blocks){
-                printf("%ld ",(long)((st->st_blocks+1)/2));
-            }
-            char mode_str[11];
-            zhuanhuanqi(st->st_mode,mode_str);
-            struct passwd*pw=getpwuid(st->st_uid);
-            struct group*gr=getgrgid(st->st_gid);
-            char time_str[64]="?";
-            struct  tm*tm_info=localtime(&st->st_mtime);
-            if(tm_info!=NULL){
-               strftime(time_str,sizeof(time_str),"%b %d %H:%M",tm_info);
-            }
-            printf("%s %3lu %-8s %-8s %8lld %s ",mode_str,(unsigned long)st->st_nlink,pw?pw->pw_name:"?",gr?gr->gr_name:"?",(long long)st->st_size,time_str);
-            givecolor(&files[i]);
-            printf("\n");
+            print_yi_file(files[i].display_str,&files[i].st,inode,blocks,long_format);
         }
         free(files);
         return;
@@ -229,7 +254,7 @@ void ls_sorted(DIR*dir,const char*path,int hidden,int sort_time,int reverse,int 
         printf("总计 %ld\n",(total_blocks+1)/2);
     }   
     //shuchu
-    struct winsize w;
+    struct winsize w={0};
     ioctl(STDOUT_FILENO, TIOCGWINSZ, &w);
     int term_col=w.ws_col;
     if(term_col==0){
@@ -240,7 +265,7 @@ void ls_sorted(DIR*dir,const char*path,int hidden,int sort_time,int reverse,int 
     if(maxlie<1){
         maxlie=1;
     }
-    int maxhang=(count/maxlie*maxlie<count?count/maxlie+1:count/maxlie);
+    int maxhang=(count+maxlie-1)/maxlie;
     for(int i=0;i<maxhang;i++){
         for(int j=0;j<maxlie;j++){
             int index=j*maxhang+i;
@@ -250,7 +275,7 @@ void ls_sorted(DIR*dir,const char*path,int hidden,int sort_time,int reverse,int 
             int name_len=strlen(file->name);
             int prefix_len=display_len-name_len;
             printf("%.*s",prefix_len,file->display_str);
-            givecolor(file);
+            givecolor(file->name,file->st.st_mode);
             int spaces=maxkuan-display_len;
             if(spaces>0){
                 printf("%*s",spaces,"");
@@ -349,7 +374,70 @@ int main(int argc,char*argv[]){
                 break;
         }
     }
-    const char*path=(optind<argc?argv[optind]:".");
-    DIR *fd=open_file(path);
-    return ls_walk(path,flag_a,flag_t,flag_r,flag_i,flag_s,flag_l,flag_R);
+    if(optind==argc){
+        return ls_walk(".",flag_a,flag_t,flag_r,flag_i,flag_s,flag_l,flag_R);
+    }
+    
+    int capacity=argc-optind;
+    CmdFile*items=malloc((size_t)capacity*sizeof(*items));
+    if(items==NULL){
+        perror("malloc");
+        return 1;
+    }
+    int status=0;
+    int count=0;
+    for(int j=optind;j<argc;j++){
+        struct stat st;
+        if(lstat(argv[j],&st)==-1){
+            perror(argv[j]);
+            status=1;
+            continue;
+        }
+        items[count].path=argv[j];
+        items[count].st=st;
+        count++;
+    }
+    cmd_sort_time=flag_t;
+    qsort(items,(size_t)count,sizeof(*items),cmp_cmd_file);
+    if(flag_r){
+        for(int left=0,right=count-1;left<right;left++,right--){
+            CmdFile temp=items[left];
+            items[left]=items[right];
+            items[right]=temp;
+        }
+    }
+    int file_count=0;
+    int dir_count=0;
+    for(int k=0;k<count;k++){
+        if(S_ISDIR(items[k].st.st_mode)){
+            dir_count++;
+        }else{
+            file_count++;
+        }
+    }
+    //打开直接文件
+    for(int k=0;k<count;k++){
+        if(!S_ISDIR(items[k].st.st_mode)){
+            print_yi_file(items[k].path,&items[k].st,flag_i,flag_s,flag_l);
+        }
+    }
+    //展开目录
+    int printed_dirs=0;
+    for(int k=0;k<count;k++){
+        if(!S_ISDIR(items[k].st.st_mode)){
+           continue;
+        }
+    if (file_count>0||printed_dirs>0){
+        printf("\n");
+    }
+    if (!flag_R&&(dir_count>1||file_count>0)){
+        printf("%s:\n",items[k].path);
+    }
+    if (ls_walk(items[k].path,flag_a,flag_t,flag_r,flag_i,flag_s,flag_l,flag_R)!=0){
+        status = 1;
+    }
+    printed_dirs++;
+}
+    free(items);
+    return status;
 }
