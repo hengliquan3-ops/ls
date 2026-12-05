@@ -304,36 +304,47 @@ int ls_walk(const char*path,int a,int t,int r,int i,int s,int l,int R){
     if(dir==NULL){
         return 1;
     }
+    FileInfo*files=NULL;
+    int count=shoujiwenjian(dir,path,&files,a);
+    closedir(dir);
+    if(count<0){
+        return 1;
+    }
+    if(t){
+        qsort(files,count,sizeof(*files),cmp_time);
+    }else{
+        qsort(files,count,sizeof(*files),cmp_file);
+    }
+    if (r){
+        for(int left=0,right=count-1;left<right;left++,right--){
+            FileInfo temp = files[left];
+            files[left] = files[right];
+            files[right] = temp;
+        }
+    }
+
     int status=0;
-    struct dirent*entry;
-    while((entry=readdir(dir))!=NULL){
-        if(strcmp(entry->d_name,".")==0||strcmp(entry->d_name,"..")==0){
+    for(int k=0;k<count;k++){
+        if(strcmp(files[k].name,".")==0||strcmp(files[k].name,"..")==0){
             continue;
         }
-        if(!a&&entry->d_name[0]=='.'){
+        if(!S_ISDIR(files[k].st.st_mode)){
             continue;
         }
         char fullpath[PATH_MAX];
-        int n=snprintf(fullpath,sizeof(fullpath),"%s/%s",path,entry->d_name);
+        int n=snprintf(fullpath,sizeof(fullpath),"%s/%s",path,files[k].name);
         if(n<0||(size_t)n>=sizeof(fullpath)){
-            fprintf(stderr,"路径太长：%s\n",entry->d_name);
+            fprintf(stderr,"路径太长：%s\n",files[k].name);
             status=1;
             continue;
         }
-        struct stat st;
-        if(lstat(fullpath,&st)==-1){
-            perror(fullpath);
-            status=1;
-            continue;
-        }
-        if(S_ISDIR(st.st_mode)){
-            printf("\n");
-            if(ls_walk(fullpath,a,t,r,i,s,l,R)!=0){
+        printf("\n");
+        if(ls_walk(fullpath,a,t,r,i,s,l,R)!=0){
                 status=1;
-            }
         }
+        
     }
-    closedir(dir);
+    free(files);
     return status;
 }
 
