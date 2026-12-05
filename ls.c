@@ -18,17 +18,6 @@ DIR* open_file(const char*path){
     }
     return dir;
 }
-
-//ls_a
-void ls_a(DIR*dir){
-    struct dirent*entry;
-    while((entry=readdir(dir))!=NULL){
-        printf("%s ",entry->d_name);
-    }
-    printf("\n");
-    closedir(dir);
-}
-
 //为了文件名
 typedef struct{
     const char*path;
@@ -46,7 +35,7 @@ int cmp_cmd_file(const void*a,const void*b){
     return strcoll(fa->path,fb->path);
 }
 
-//合并了三个结构体
+//合并了结构体
 typedef struct{
     char name[512];
     char display_str[1024];
@@ -67,7 +56,7 @@ int shoujiwenjian(DIR*dir,const char*path,FileInfo **out,int hidden){
     while((entry=readdir(dir))!=NULL){
         if(!hidden&&entry->d_name[0]=='.'){
             continue;
-        }
+        }//-a
         char fullpath[PATH_MAX];
         int n=snprintf(fullpath,sizeof(fullpath),"%s/%s",path,entry->d_name);
         if(n<0||(size_t)n>=sizeof(fullpath)){
